@@ -1,0 +1,113 @@
+[04.06.2026 23:24] Matluba Mirsaidova: import os
+import telebot
+from googletrans import Translator
+import requests
+
+# ⚠️ FAQAT SHU YERGA TOKENINGIZNI QO'YING:
+BOT_TOKEN = "8245957659:AAF0Opibgx-2MKvO1saRAvcBQpe3xb8wO2c"
+
+bot = telebot.TeleBot(BOT_TOKEN)
+translator = Translator()
+
+# Google Translate uslubidagi qulay tugmalar menyusi
+def get_keyboard():
+    markup = telebot.types.ReplyKeyboardMarkup(resize_keyboard=True)
+    btn1 = telebot.types.KeyboardButton("🌐 Auto ➡️ 🇺🇿 O'zbekcha")
+    btn2 = telebot.types.KeyboardButton("🌐 Auto ➡️ 🇷🇺 Ruscha")
+    btn3 = telebot.types.KeyboardButton("🌐 Auto ➡️ 🇬🇧 Inglizcha")
+    markup.add(btn1, btn2, btn3)
+    return markup
+
+# /start buyrug'i
+@bot.message_handler(commands=['start'])
+def send_welcome(message):
+    welcome_text = (
+        "👋 Salom! @tarjimontez_bot'ga xush kelibsiz!\n\n"
+        "📝 Matn yuboring: Istalgan tildagi matnni avtomatik aniqlab tarjima qiladi.\n"
+        "📸 Rasm yuboring: Rasmdagi yozuvlarni o'qib, kerakli tilga o'girib beradi.\n\n"
+        "👇 Quyidagi menyudan tarjima yo'nalishini tanlang:"
+    )
+    bot.reply_to(message, welcome_text, reply_markup=get_keyboard(), parse_mode="Markdown")
+
+# Tanlangan tillarni saqlash (standart - o'zbek tili)
+user_languages = {}
+
+@bot.message_handler(func=lambda message: message.text in ["🌐 Auto ➡️ 🇺🇿 O'zbekcha", "🌐 Auto ➡️ 🇷🇺 Ruscha", "🌐 Auto ➡️ 🇬🇧 Inglizcha"])
+def set_language(message):
+    if "🇺🇿 O'zbekcha" in message.text:
+        user_languages[message.chat.id] = 'uz'
+        bot.reply_to(message, "🔄 Yo'nalish belgilandi: Har qanday til ➡️ O'zbekcha\n✍️ Endi matn yoki rasm yuborishingiz mumkin.", parse_mode="Markdown")
+    elif "🇷🇺 Ruscha" in message.text:
+        user_languages[message.chat.id] = 'ru'
+        bot.reply_to(message, "🔄 Направление установлено: Любой язык ➡️ Русский\n✍️ Теперь отправьте текст или фото.", parse_mode="Markdown")
+    elif "🇬🇧 Inglizcha" in message.text:
+        user_languages[message.chat.id] = 'en'
+        bot.reply_to(message, "🔄 Direction set: Any language ➡️ English\n✍️ Now send text or photo.", parse_mode="Markdown")
+
+# Matnli tarjima
+@bot.message_handler(content_types=['text'])
+def translate_text(message):
+    target_lang = user_languages.get(message.chat.id, 'uz')
+    bot.send_chat_action(message.chat.id, 'typing')
+    
+    try:
+        detected = translator.detect(message.text)
+        translation = translator.translate(message.text, dest=target_lang)
+        
+        response = (
+            f"🔍 Asl til (Aniqlandi): {detected.lang.upper()}\n"
+            f"🎯 Tarjima yo'nalishi: Auto ➡️ {target_lang.upper()}\n"
+            f"──────────────────\n"
+            f"📝 {translation.text}"
+        )
+        bot.reply_to(message, response, parse_mode="Markdown")
+    except Exception as e:
+        bot.reply_to(message, "❌ Tarjima qilishda xatolik yuz berdi. Matnni qayta tekshirib yuboring.")
+
+# Rasmli tarjima
+@bot.message_handler(content_types=['photo'])
+def translate_image(message):
+    target_lang = user_languages.get(message.chat.id, 'uz')
+    
+    bot.reply_to(message, "⏳ Rasm yuklanmoqda va matn o'qilmoqda...")
+    bot.send_chat_action(message.chat.id, 'typing')
+    
+    try:
+        file_info = bot.get_file(message.photo[-1].file_id)
+        file_url = f"https://api.telegram.org/file/bot{BOT_TOKEN}/{file_info.file_path}"
+        
+        # Bepul Google OCR API xizmati
+        ocr_url = "https://api.ocr.space/parse/image"
+        payload = {
+            'apikey': 'helloworld',
+            'language': 'eng',
+            'isOverlayRequired': False
+        }
+        files = [('file', ('image.jpg', requests.get(file_url).content, 'image/jpeg'))]
+        ocr_response = requests.post(ocr_url, data=payload, files=files).json()
+        
+        if ocr_response and "ParsedResults" in ocr_response and len(ocr_response["ParsedResults"]) > 0:
+[04.06.2026 23:24] Matluba Mirsaidova: extracted_text = ocr_response["ParsedResults"][0]["ParsedText"].strip()
+            
+            if not extracted_text:
+                bot.reply_to(message, "🤷‍♂️ Rasmdan hech qanday yozuv topa olmadim.")
+                return
+                
+            translation = translator.translate(extracted_text, dest=target_lang)
+            
+            response = (
+                f"📝 Rasmdan o'qilgan asl matn:\n_{extracted_text}_\n\n"
+                f"🎯 Tarjima yo'nalishi: Auto ➡️ {target_lang.upper()}\n"
+                f"──────────────────\n"
+                f"✨ {translation.text}"
+            )
+            bot.reply_to(message, response, parse_mode="Markdown")
+        else:
+            bot.reply_to(message, "❌ Rasmdagi matnni o'qib bo'lmadi.")
+            
+    except Exception as e:
+        bot.reply_to(message, "❌ Rasmli tarjimada xatolik yuz berdi.")
+
+# Botni yuritish
+print("--- @tarjimontez_bot ISHGA TUSHDI ---")
+bot.infinity_polling()
